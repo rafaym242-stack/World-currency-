@@ -34,6 +34,9 @@ data class RatesResponse(
 interface FrankfurterApi {
     @GET("v1/latest")
     suspend fun latest(@Query("base") base: String): RatesResponse
+
+    @GET("v1/currencies")
+    suspend fun currencies(): Map<String, String>
 }
 
 private val api: FrankfurterApi by lazy {
@@ -54,10 +57,11 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorldCurrencyScreen() {
-    var base by remember { mutableStateOf("USD") }
+    var base by remember { mutableStateOf("PKR") }
     var amount by remember { mutableStateOf("1") }
     var search by remember { mutableStateOf("") }
     var rates by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    var currencyNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var date by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -70,7 +74,7 @@ fun WorldCurrencyScreen() {
             error = null
             try {
                 val result = api.latest(base)
-                rates = result.rates
+                rates = result.rates + (result.base to 1.0)
                 date = result.date
             } catch (e: Exception) {
                 error = "Rates load nahi ho sake. Internet check karke dobara try karein."
@@ -80,11 +84,25 @@ fun WorldCurrencyScreen() {
         }
     }
 
+    LaunchedEffect(Unit) {
+        try {
+            currencyNames = api.currencies()
+            if (!currencyNames.containsKey(base)) base = "USD"
+        } catch (e: Exception) {
+            error = "Currency list load nahi ho saki. Internet check karein."
+        }
+    }
     LaunchedEffect(base) { refresh() }
 
     val number = amount.toDoubleOrNull() ?: 0.0
+    val query = search.trim()
     val filteredRates = rates.entries
-        .filter { it.key.contains(search.trim(), ignoreCase = true) }
+        .filter { (code, _) ->
+            code != base && (
+                code.contains(query, ignoreCase = true) ||
+                (currencyNames[code] ?: "").contains(query, ignoreCase = true)
+            )
+        }
         .sortedBy { it.key }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
@@ -124,7 +142,7 @@ fun WorldCurrencyScreen() {
                     onExpandedChange = { expanded = !expanded }
                 ) {
                     OutlinedTextField(
-                        value = base,
+                        value = if (currencyNames.isEmpty()) base else "$base — ${currencyNames[base] ?: base}",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Convert from") },
@@ -135,9 +153,9 @@ fun WorldCurrencyScreen() {
                         expanded = expanded,
                         onDismissRequest = { expanded = false }
                     ) {
-                        listOf("USD", "EUR", "GBP", "PKR", "AED", "SAR", "INR", "CAD", "AUD", "JPY", "CNY").forEach { code ->
+                        currencyNames.toSortedMap().forEach { (code, name) ->
                             DropdownMenuItem(
-                                text = { Text(code) },
+                                text = { Text("$code — $name") },
                                 onClick = { base = code; expanded = false }
                             )
                         }
@@ -160,7 +178,7 @@ fun WorldCurrencyScreen() {
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    label = { Text("Search currency (e.g. PKR)") },
+                    label = { Text("Search currency code or name (e.g. PKR, Pakistani Rupee)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -180,7 +198,10 @@ fun WorldCurrencyScreen() {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(entry.key, fontWeight = FontWeight.Bold)
+                                Column {
+                                    Text(entry.key, fontWeight = FontWeight.Bold)
+                                    Text(currencyNames[entry.key] ?: entry.key, style = MaterialTheme.typography.bodySmall)
+                                }
                                 Text(NumberFormat.getNumberInstance(Locale.US).format(number * entry.value))
                             }
                         }
