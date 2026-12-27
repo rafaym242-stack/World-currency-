@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="WorldCurrency — convert an amount into supported world currencies with the latest published reference rates.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <title>WorldCurrency — Currency Converter</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#121d30;--panel2:#18263b;--line:#263650;--text:#edf4ff;--muted:#9aabc2;--accent:#63e6be;--blue:#8bb8ff;--danger:#ff9c9c}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% -10%,#1b3552 0,transparent 40%),var(--bg);color:var(--text);font:16px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+    .wrap{width:min(100% - 32px,980px);margin:auto;padding:32px 0 56px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}
+    .brand{display:flex;align-items:center;gap:12px}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#63e6be,#83aaff);display:grid;place-items:center;color:#071321;font-size:23px;font-weight:900}.brand h1{font-size:21px;margin:0}.brand p{margin:2px 0 0;color:var(--muted);font-size:13px}
+    button,.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:12px;padding:11px 15px;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}
+    .hero{margin:20px 0 22px}.eyebrow{color:var(--accent);font-weight:700;font-size:12px;letter-spacing:.13em;text-transform:uppercase}.hero h2{font-size:clamp(27px,5vw,42px);line-height:1.1;margin:10px 0}.hero p{color:var(--muted);max-width:620px;margin:0;line-height:1.6}
+    .controls{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:20px;display:grid;grid-template-columns:1.1fr 1fr auto;gap:14px;align-items:end;box-shadow:0 18px 50px #0003}
+    label{display:block;color:var(--muted);font-size:13px;margin:0 0 8px}input,select{width:100%;background:#0b1526;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font:inherit;outline:none}input:focus,select:focus{border-color:var(--accent)}
+    .primary{background:var(--accent);color:#062018;border:0;font-weight:800;min-height:49px;padding:0 20px}
+    .meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin:16px 2px 20px}.status{color:var(--accent)}
+    .search{margin-bottom:14px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .rate{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px}.code{font-weight:800;letter-spacing:.02em}.amount{font-variant-numeric:tabular-nums;text-align:right;font-weight:700;overflow-wrap:anywhere}.sub{font-size:12px;color:var(--muted);margin-top:3px}
+    .notice{background:#17253a;border:1px solid #304767;color:#c4d5ec;border-radius:14px;padding:14px;margin-top:20px;font-size:13px;line-height:1.55}.empty{padding:35px;text-align:center;color:var(--muted);grid-column:1/-1}.footer{text-align:center;color:var(--muted);font-size:12px;margin-top:26px}
+    @media(max-width:650px){.wrap{padding-top:20px}.controls{grid-template-columns:1fr 1fr}.controls .primary{grid-column:1/-1}.grid{grid-template-columns:1fr}.hero h2{max-width:440px}}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div class="brand"><div class="logo">↗</div><div><h1>WorldCurrency</h1><p>One amount. Many currencies.</p></div></div>
+    <button id="installBtn" hidden>Install app</button>
+  </header>
+  <section class="hero">
+    <div class="eyebrow">Universal currency converter</div>
+    <h2>Know what your money is worth.</h2>
+    <p>Choose a starting currency and instantly see the converted amount in every other currency returned by our rate provider.</p>
+  </section>
+  <section class="controls" aria-label="Currency converter controls">
+    <div><label for="amount">Amount</label><input id="amount" type="number" min="0" step="any" value="1" inputmode="decimal"></div>
+    <div><label for="base">Convert from</label><select id="base"><option>USD</option></select></div>
+    <button class="primary" id="refresh">↻ &nbsp;Refresh rates</button>
+  </section>
+  <div class="meta"><span id="status" class="status">Loading latest rates…</span><span id="updated"></span></div>
+  <div class="search"><label for="search">Find a currency</label><input id="search" type="search" placeholder="Search code, e.g. PKR, EUR, GBP"></div>
+  <section id="results" class="grid" aria-live="polite"><div class="empty">Loading currencies…</div></section>
+  <div class="notice"><strong>Rate information:</strong> Rates are the latest published reference rates from Frankfurter, not tick-by-tick forex trading prices. Availability and update frequency depend on the provider; only currencies supported by that provider are shown.</div>
+  <footer class="footer">WorldCurrency · Built for web and Android · Rates by Frankfurter</footer>
+</main>
+<script>
+const API='https://api.frankfurter.dev/v1/latest';
+const amountEl=document.querySelector('#amount'),baseEl=document.querySelector('#base'),searchEl=document.querySelector('#search'),resultsEl=document.querySelector('#results'),statusEl=document.querySelector('#status'),updatedEl=document.querySelector('#updated'),refreshBtn=document.querySelector('#refresh');
+let rates={},rateDate='';
+const fmt=new Intl.NumberFormat(undefined,{maximumFractionDigits:4});
+function render(){
+ const amount=Number(amountEl.value);const q=searchEl.value.trim().toUpperCase();
+ const entries=Object.entries(rates).filter(([code])=>code!==baseEl.value&&(!q||code.includes(q))).sort(([a],[b])=>a.localeCompare(b));
+ if(!entries.length){resultsEl.innerHTML='<div class="empty">No matching currencies found.</div>';return}
+ resultsEl.innerHTML=entries.map(([code,rate])=>'<article class="rate"><div><div class="code">'+code+'</div><div class="sub">1 '+baseEl.value+' = '+fmt.format(rate)+' '+code+'</div></div><div class="amount">'+fmt.format(amount*rate)+'<div class="sub">'+code+'</div></div></article>').join('');
+}
+async function loadRates(){
+ refreshBtn.disabled=true;statusEl.textContent='Loading latest rates…';
+ try{
+  const response=await fetch(API+'?base='+encodeURIComponent(baseEl.value),{cache:'no-store'});
+  if(!response.ok)throw new Error('Rate service returned '+response.status);
+  const data=await response.json();rates={...data.rates,[data.base]:1};rateDate=data.date;
+  statusEl.textContent='Rates loaded';updatedEl.textContent='Provider rate date: '+rateDate;render();
+ }catch(err){statusEl.textContent='Could not load rates. Check your internet and try again.';updatedEl.textContent='';resultsEl.innerHTML='<div class="empty">Rates are temporarily unavailable.</div>'}
+ finally{refreshBtn.disabled=false}
+}
+amountEl.addEventListener('input',render);searchEl.addEventListener('input',render);baseEl.addEventListener('change',loadRates);refreshBtn.addEventListener('click',loadRates);
+loadRates();
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+let installPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;const b=document.querySelector('#installBtn');b.hidden=false;b.addEventListener('click',async()=>{installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;b.hidden=true})});
+</script>
+</body></html>
