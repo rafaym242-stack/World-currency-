@@ -44,51 +44,46 @@
   <div class="meta"><span id="status" class="status">Loading supported currencies…</span><span id="updated"></span></div>
   <div class="search"><label for="search">Find a currency</label><input id="search" type="search" placeholder="Search code or name, e.g. PKR, Pakistani Rupee, EUR" autocomplete="off"></div>
   <section id="results" class="grid" aria-live="polite"><div class="empty">Loading currencies…</div></section>
-  <div class="notice"><strong>Rate information:</strong> Rates are the latest published reference rates from Frankfurter, not tick-by-tick forex trading prices. The currency list and conversions include every currency currently supported by this provider. Some world currencies may not be covered by the provider.</div>
-  <footer class="footer">WorldCurrency · Built for web and Android · Reference rates by Frankfurter</footer>
+  <div class="notice"><strong>Rate information:</strong> Rates are the latest available reference rates from ExchangeRate-API, not tick-by-tick forex trading prices. The currency list and conversions include every currency currently supported by this provider. Some world currencies may not be covered by the provider.</div>
+  <footer class="footer">WorldCurrency · Built for web and Android · Reference rates by ExchangeRate-API</footer>
 </main>
 <script>
-const API='https://api.frankfurter.dev/v1';
+const API='https://open.er-api.com/v6/latest/';
 const amountEl=document.querySelector('#amount'),baseEl=document.querySelector('#base'),searchEl=document.querySelector('#search'),resultsEl=document.querySelector('#results'),statusEl=document.querySelector('#status'),updatedEl=document.querySelector('#updated'),refreshBtn=document.querySelector('#refresh');
 let rates={},currencyNames={},rateDate='';
 const fmt=new Intl.NumberFormat(undefined,{maximumFractionDigits:4});
+const currencyDisplay=new Intl.DisplayNames(['en'],{type:'currency'});
+function currencyName(code){try{return currencyDisplay.of(code)||code}catch{return code}}
 function render(){
  const amount=Number(amountEl.value);const q=searchEl.value.trim().toLowerCase();
- const entries=Object.entries(rates).filter(([code])=>{
-  const name=currencyNames[code]||'';
-  return code!==baseEl.value&&(!q||code.toLowerCase().includes(q)||name.toLowerCase().includes(q));
- }).sort(([a],[b])=>a.localeCompare(b));
+ const entries=Object.entries(rates).filter(([code])=>{const name=currencyNames[code]||code;return code!==baseEl.value&&(!q||code.toLowerCase().includes(q)||name.toLowerCase().includes(q))}).sort(([a],[b])=>a.localeCompare(b));
  if(!entries.length){resultsEl.innerHTML='<div class="empty">No matching supported currencies found.</div>';return}
  resultsEl.innerHTML=entries.map(([code,rate])=>'<article class="rate"><div><div class="code">'+code+' · '+(currencyNames[code]||code)+'</div><div class="sub">1 '+baseEl.value+' = '+fmt.format(rate)+' '+code+'</div></div><div class="amount">'+fmt.format(amount*rate)+'<div class="sub">'+code+'</div></div></article>').join('');
 }
 async function loadRates(){
  if(!baseEl.value)return;
- refreshBtn.disabled=true;statusEl.textContent='Loading latest rates for '+baseEl.value+'…';
+ refreshBtn.disabled=true;statusEl.textContent='Loading latest available rates for '+baseEl.value+'…';
  try{
-  const response=await fetch(API+'/latest?base='+encodeURIComponent(baseEl.value),{cache:'no-store'});
+  const response=await fetch(API+encodeURIComponent(baseEl.value),{cache:'no-store'});
   if(!response.ok)throw new Error('Rate service returned '+response.status);
-  const data=await response.json();rates={...data.rates,[data.base]:1};rateDate=data.date;
-  statusEl.textContent='Rates loaded · '+Object.keys(currencyNames).length+' supported currencies';updatedEl.textContent='Provider rate date: '+rateDate;render();
- }catch(err){
-  statusEl.textContent='Could not load rates for '+baseEl.value+'. Try another currency or refresh.';
-  updatedEl.textContent='';resultsEl.innerHTML='<div class="empty">Rates are temporarily unavailable for this selection.</div>';
- }finally{refreshBtn.disabled=false}
+  const data=await response.json();if(data.result!=='success'||!data.rates)throw new Error(data['error-type']||'Rate data unavailable');
+  rates={...data.rates,[data.base_code]:1};rateDate=data.time_last_update_utc||'';
+  statusEl.textContent='Rates loaded · '+Object.keys(rates).length+' supported currencies';updatedEl.textContent='Last updated: '+rateDate;render();
+ }catch(err){console.error(err);statusEl.textContent='Rates temporarily unavailable. Please refresh in a moment.';updatedEl.textContent='';resultsEl.innerHTML='<div class="empty">Could not load rates. Check connection or try again.</div>'}
+ finally{refreshBtn.disabled=false}
 }
 async function init(){
  try{
-  statusEl.textContent='Loading full supported currency list…';
-  const response=await fetch(API+'/currencies',{cache:'no-store'});
-  if(!response.ok)throw new Error('Currency list unavailable');
-  currencyNames=await response.json();
-  const codes=Object.keys(currencyNames).sort((a,b)=>a.localeCompare(b));
-  if(!codes.includes('PKR'))throw new Error('PKR is not currently listed by the provider');
+  statusEl.textContent='Loading supported currency list…';
+  const response=await fetch(API+'PKR',{cache:'no-store'});
+  if(!response.ok)throw new Error('Currency service unavailable');
+  const data=await response.json();if(data.result!=='success'||!data.rates)throw new Error('Currency list unavailable');
+  const codes=Object.keys(data.rates).sort((a,b)=>a.localeCompare(b));
+  currencyNames=Object.fromEntries(codes.map(code=>[code,currencyName(code)]));
   baseEl.innerHTML=codes.map(code=>'<option value="'+code+'">'+code+' — '+currencyNames[code]+'</option>').join('');
-  baseEl.value='PKR';baseEl.disabled=false;
-  await loadRates();
- }catch(err){
-  statusEl.textContent='Could not load supported currency list. Check internet and refresh.';
-  updatedEl.textContent='';resultsEl.innerHTML='<div class="empty">Currency list is temporarily unavailable.</div>';
- }
+  baseEl.value='PKR';baseEl.disabled=false;rates=data.rates;rateDate=data.time_last_update_utc||'';
+  statusEl.textContent='Currencies loaded · '+codes.length+' supported currencies';updatedEl.textContent='Last updated: '+rateDate;render();
+ }catch(err){console.error(err);statusEl.textContent='Could not load currencies. Please refresh.';updatedEl.textContent='';resultsEl.innerHTML='<div class="empty">Currency service is temporarily unavailable.</div>'}
 }
 amountEl.addEventListener('input',render);searchEl.addEventListener('input',render);baseEl.addEventListener('change',loadRates);refreshBtn.addEventListener('click',loadRates);
 init();
