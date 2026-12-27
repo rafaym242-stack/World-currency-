@@ -20,28 +20,25 @@ import kotlinx.coroutines.launch
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
-import retrofit2.http.Query
+import retrofit2.http.Path
 import java.text.NumberFormat
 import java.util.Locale
 
 data class RatesResponse(
-    val amount: Double,
-    val base: String,
-    val date: String,
+    val result: String,
+    val base_code: String,
+    val time_last_update_utc: String,
     val rates: Map<String, Double>
 )
 
-interface FrankfurterApi {
-    @GET("v1/latest")
-    suspend fun latest(@Query("base") base: String): RatesResponse
-
-    @GET("v1/currencies")
-    suspend fun currencies(): Map<String, String>
+interface ExchangeRateApi {
+    @GET("v6/latest/{base}")
+    suspend fun latest(@Path("base") base: String): RatesResponse
 }
 
-private val api: FrankfurterApi by lazy {
+private val api: ExchangeRateApi by lazy {
     Retrofit.Builder()
-        .baseUrl("https://api.frankfurter.dev/")
+        .baseUrl("https://open.er-api.com/")
         .addConverterFactory(GsonConverterFactory.create())
         .build()
         .create(FrankfurterApi::class.java)
@@ -74,8 +71,12 @@ fun WorldCurrencyScreen() {
             error = null
             try {
                 val result = api.latest(base)
-                rates = result.rates + (result.base to 1.0)
-                date = result.date
+                if (result.result != "success") throw IllegalStateException("Rate provider error")
+                rates = result.rates + (result.base_code to 1.0)
+                currencyNames = result.rates.keys.associateWith { code ->
+                    try { java.util.Currency.getInstance(code).getDisplayName(Locale.ENGLISH) } catch (_: Exception) { code }
+                }
+                date = result.time_last_update_utc
             } catch (e: Exception) {
                 error = "Rates load nahi ho sake. Internet check karke dobara try karein."
             } finally {
@@ -84,14 +85,6 @@ fun WorldCurrencyScreen() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        try {
-            currencyNames = api.currencies()
-            if (!currencyNames.containsKey(base)) base = "USD"
-        } catch (e: Exception) {
-            error = "Currency list load nahi ho saki. Internet check karein."
-        }
-    }
     LaunchedEffect(base) { refresh() }
 
     val number = amount.toDoubleOrNull() ?: 0.0
